@@ -181,6 +181,11 @@ if [[ "$MINIMAL" != "1" ]]; then
         "packages/apps/CarrierSettings|krazey/CarrierSettings|main|1"
     )
 
+    # Nested repos cloned strictly AFTER their parent directories finish cloning
+    POST_REPOS=(
+        "hardware/samsung/nfc|LineageOS/android_hardware_samsung_nfc|lineage-23.2|1"
+    )
+
     if [[ "$DOLBY_MODE" == "ssdax3" ]]; then
         REPOS+=(
             "packages/apps/BakeliteDolby|04917/packages_apps_BakeliteDolby|main|1"
@@ -191,6 +196,8 @@ if [[ "$MINIMAL" != "1" ]]; then
             "packages/apps/BakeliteDolby|04917/packages_apps_BakeliteDolby|main|1"
         )
     fi
+else
+    POST_REPOS=()
 fi
 
 # Configure git auth helper for private repos (e.g. packages_apps_BakeliteDolby)
@@ -236,7 +243,7 @@ sync_repo() {
         return 0
     fi
 
-    if [[ -d "$target/.git" ]]; then
+    if [[ -e "$target/.git" ]]; then
         local cur_url cur_slug
         cur_url="$(git -C "$target" remote get-url origin 2>/dev/null || true)"
         cur_slug="$(normalize_slug "$cur_url")"
@@ -280,12 +287,27 @@ sync_repo() {
     fi
 }
 
+TOTAL_REPOS=$(( ${#REPOS[@]} + ${#POST_REPOS[@]} ))
+
 printf '%s==> Starlight A32 4G Fast Setup%s\n' "$C_BOLD" "$C_RESET"
 log_info "Root:    $ROOT_DIR"
 log_info "Variant: $MANIFEST_BRANCH (minimal=$MINIMAL, depth=$DEPTH, jobs=$JOBS, ssh=$USE_SSH)"
-log_info "Repos:   ${#REPOS[@]}"
+log_info "Repos:   $TOTAL_REPOS"
 
 mkdir -p "$ROOT_DIR"
+
+# Always remove existing hardware/samsung (and hardware/samsung_slsi/nfc) before cloning
+# fresh LineageOS hardware/samsung + full NFC stacks to avoid stale ROM/AOSP remnants.
+if [[ "$MINIMAL" != "1" ]]; then
+    for clean_path in "hardware/samsung" "hardware/samsung_slsi/nfc"; do
+        if [[ "$DRY_RUN" == "1" ]]; then
+            log_info "[dry-run] Would remove $clean_path before fresh clone"
+        elif [[ -e "$ROOT_DIR/$clean_path" ]]; then
+            log_warn "Removing existing $clean_path before fresh clone..."
+            rm -rf "$ROOT_DIR/$clean_path"
+        fi
+    done
+fi
 
 TMP_STATUS_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_STATUS_DIR"' EXIT
@@ -315,6 +337,14 @@ for entry in "${REPOS[@]}"; do
 done
 wait || true
 
+# Clone nested child repos (e.g. hardware/samsung/nfc) after parent directories complete
+for entry in "${POST_REPOS[@]}"; do
+    IFS='|' read -r rel_path slug branch replace_diff <<< "$entry"
+    if ! sync_repo "$rel_path" "$slug" "$branch" "$replace_diff"; then
+        printf '%s|%s\n' "$rel_path" "$slug" >> "$TMP_STATUS_DIR/failed"
+    fi
+done
+
 FAILED_LIST=()
 for f in "$TMP_STATUS_DIR"/fail_* "$TMP_STATUS_DIR"/failed; do
     [[ -f "$f" ]] || continue
@@ -336,7 +366,7 @@ if [[ "${#FAILED_LIST[@]}" -gt 0 ]]; then
     exit 1
 fi
 
-log_ok "All ${#REPOS[@]} repositories are ready in $ROOT_DIR ($MANIFEST_BRANCH)!"
+log_ok "All $TOTAL_REPOS repositories are ready in $ROOT_DIR ($MANIFEST_BRANCH)!"
 if [[ "$DRY_RUN" != "1" ]]; then
     log_info "Next steps: source build/envsetup.sh && lunch a32-bp4a-userdebug (or your Starlight lunch target)"
 fi

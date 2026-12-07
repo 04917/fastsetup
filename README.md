@@ -1,6 +1,6 @@
 # fastsetup — Samsung Galaxy A32 4G (`a32` / `mt6768-common`)
 
-One-line `curl` setup script to clone all required repositories (device trees, vendor trees, kernel source, MediaTek/Samsung HALs, `krazey` IMS stack, and optional Dolby Atmos) directly into your Android 17 (**Starlight**) ROM root directory.
+One-line `curl` setup script to clone all required repositories (device trees, vendor trees, kernel source, clean `hardware/samsung` + full NFC (`hardware/samsung/nfc` & `hardware/samsung_slsi/nfc`), MediaTek HALs, `krazey` IMS stack, and optional Dolby Atmos) directly into your Android 17 (**Starlight**) ROM root directory.
 
 ## Quick Start
 
